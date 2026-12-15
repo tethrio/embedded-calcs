@@ -89,8 +89,28 @@ static void test_lora(void)
 
 	/* 14 dBm, 2 dBi each end, 1 dB cable, -137 dBm, 10 dB margin, 868 MHz */
 	struct ecalc_link_budget lb;
-	ecalc_link_budget(14, 2, 2, 1, -137, 10, 868, &lb);
+	CHECK(ecalc_link_budget(14, 2, 2, 1, -137, 10, 868, &lb) == ECALC_OK);
 	CHECK(near(lb.max_path_loss_db, 144));
+	for (size_t i = 0; i < N(lb_vec); i++) {
+		CHECK(ecalc_link_budget(lb_vec[i].tx, lb_vec[i].txg, lb_vec[i].rxg, lb_vec[i].loss,
+					lb_vec[i].sens, lb_vec[i].fade, lb_vec[i].f, &lb) == ECALC_OK);
+		CHECK(near(lb.max_path_loss_db, lb_vec[i].mpl));
+		CHECK(near(lb.free_space_km, lb_vec[i].km));
+	}
+	CHECK(ecalc_link_budget(14, 2, 2, 1, -137, 10, 0, &lb) == ECALC_ERANGE);
+	CHECK(ecalc_link_budget(14, 2, 2, 1, -137, 10, NAN, &lb) == ECALC_ERANGE);
+	CHECK(ecalc_link_budget(INFINITY, 2, 2, 1, -137, 10, 868, &lb) == ECALC_ERANGE);
+
+	/* SF6 needs implicit header mode on SX127x; bandwidth below 7.8 kHz and NaN are rejected. */
+	struct ecalc_lora_airtime a;
+	struct ecalc_lora_params sf6 = {6, 125, 10, 1, 8, true, true, -1};
+	CHECK(ecalc_lora_airtime(&sf6, &a) == ECALC_EINVAL);
+	sf6.explicit_header = false;
+	CHECK(ecalc_lora_airtime(&sf6, &a) == ECALC_OK);
+	struct ecalc_lora_params narrow = {7, 7.0, 10, 1, 8, true, true, -1};
+	CHECK(ecalc_lora_airtime(&narrow, &a) == ECALC_EINVAL);
+	narrow.bw_khz = NAN;
+	CHECK(ecalc_lora_airtime(&narrow, &a) == ECALC_EINVAL);
 }
 
 static void test_rs485(void)
@@ -116,8 +136,29 @@ static void test_rs485(void)
 	}
 
 	struct ecalc_rs485_cable c;
-	CHECK(ecalc_rs485_cable(1000, 100000, 0.66, &c) == ECALC_OK);
+	for (size_t i = 0; i < N(cable_vec); i++) {
+		CHECK(ecalc_rs485_cable(cable_vec[i].len, cable_vec[i].baud, cable_vec[i].vf, &c) == ECALC_OK);
+		CHECK(c.within_rule == (bool)cable_vec[i].within);
+		CHECK(near(c.one_way_ns, cable_vec[i].one_way_ns));
+		CHECK(near(c.bit_ns, cable_vec[i].bit_ns));
+	}
+	/* TI SLLA272 rule: length x rate < 1e7 */
+	CHECK(ecalc_rs485_cable(1000, 9600, 0.66, &c) == ECALC_OK);
 	CHECK(c.within_rule);
+	CHECK(ecalc_rs485_cable(1000, 100000, 0.66, &c) == ECALC_OK);
+	CHECK(!c.within_rule);
+	CHECK(ecalc_rs485_cable(NAN, 9600, 0.66, &c) == ECALC_ERANGE);
+
+	/* Open bus: no DC path, no bias current. */
+	struct ecalc_rs485_bias_params open = {5, 680, 680, 120, 0, false, 0};
+	struct ecalc_rs485_bias ob;
+	CHECK(ecalc_rs485_bias(&open, &ob) == ECALC_OK);
+	CHECK(ob.bias_mw == 0 && near(ob.idle_diff_v, 5) && isinf(ob.idle_load_ohm));
+	open.supply_v = NAN;
+	CHECK(ecalc_rs485_bias(&open, &ob) == ECALC_ERANGE);
+	open.supply_v = 5;
+	open.unit_loads = NAN;
+	CHECK(ecalc_rs485_bias(&open, &ob) == ECALC_ERANGE);
 	CHECK(ecalc_rs485_cable(1200, 115200, 0.66, &c) == ECALC_OK);
 	CHECK(!c.within_rule);
 	CHECK(ecalc_rs485_cable(0, 9600, 0.66, &c) == ECALC_ERANGE);
@@ -153,6 +194,9 @@ static void test_coap(void)
 	CHECK(ecalc_coap_timing(&rfc, &c) == ECALC_OK && c.poll_risk);
 	rfc.max_retransmit = 21;
 	CHECK(ecalc_coap_timing(&rfc, &c) == ECALC_ERANGE);
+	rfc.max_retransmit = 4;
+	rfc.random_factor = NAN;
+	CHECK(ecalc_coap_timing(&rfc, &c) == ECALC_ERANGE);
 }
 
 static void test_ble(void)
@@ -184,6 +228,15 @@ static void test_ble(void)
 	struct ecalc_ble_params bad = {ECALC_BLE_1M, 8, 27, 23, false, 0};
 	struct ecalc_ble_throughput t;
 	CHECK(ecalc_ble_throughput(&bad, &t) == ECALC_ERANGE);
+	bad.interval_ms = NAN;
+	CHECK(ecalc_ble_throughput(&bad, &t) == ECALC_ERANGE);
+	CHECK(ecalc_ble_packet_us((enum ecalc_ble_phy)9, 27, false) == 0);
+	CHECK(ecalc_ble_packet_us(ECALC_BLE_1M, 252, false) == 0);
+	/* Empty packets: 1M 80 us, 2M 44 us, coded S2 462 us, S8 720 us */
+	CHECK(ecalc_ble_packet_us(ECALC_BLE_1M, 0, false) == 80);
+	CHECK(ecalc_ble_packet_us(ECALC_BLE_2M, 0, false) == 44);
+	CHECK(ecalc_ble_packet_us(ECALC_BLE_CODED_S2, 0, false) == 462);
+	CHECK(ecalc_ble_packet_us(ECALC_BLE_CODED_S8, 0, false) == 720);
 }
 
 int main(void)

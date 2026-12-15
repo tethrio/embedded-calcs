@@ -3,6 +3,12 @@
 
 #include <math.h>
 
+/* True only for a finite x in [lo, hi]; NaN fails every comparison, so it is rejected too. */
+static bool in_range(double x, double lo, double hi)
+{
+	return isfinite(x) && x >= lo && x <= hi;
+}
+
 /* ---- Modbus RTU ---- */
 
 uint16_t ecalc_crc16_modbus(const uint8_t *buf, size_t len)
@@ -81,9 +87,12 @@ int ecalc_rtu_timing(uint32_t baud, unsigned bits_per_char, struct ecalc_rtu_tim
 
 int ecalc_lora_airtime(const struct ecalc_lora_params *p, struct ecalc_lora_airtime *out)
 {
-	if (p->sf < 6 || p->sf > 12 || p->bw_khz <= 0 || p->bw_khz > 500 || p->cr < 1 ||
-	    p->cr > 4 || p->payload_bytes > 255) {
+	if (p->sf < 6 || p->sf > 12 || !in_range(p->bw_khz, 7.8, 500) || p->cr < 1 || p->cr > 4 ||
+	    p->payload_bytes > 255) {
 		return ECALC_EINVAL;
+	}
+	if (p->sf == 6 && p->explicit_header) {
+		return ECALC_EINVAL; /* SX127x supports SF6 only in implicit header mode */
 	}
 	double t_sym = ldexp(1.0, (int)p->sf) / (p->bw_khz * 1000.0) * 1000.0;
 	int de = p->ldro < 0 ? (t_sym > 16.0) : (p->ldro != 0);
@@ -99,14 +108,20 @@ int ecalc_lora_airtime(const struct ecalc_lora_params *p, struct ecalc_lora_airt
 	return ECALC_OK;
 }
 
-void ecalc_link_budget(double tx_dbm, double tx_gain_dbi, double rx_gain_dbi,
-		       double cable_loss_db, double sensitivity_dbm, double fade_margin_db,
-		       double freq_mhz, struct ecalc_link_budget *out)
+int ecalc_link_budget(double tx_dbm, double tx_gain_dbi, double rx_gain_dbi,
+		      double cable_loss_db, double sensitivity_dbm, double fade_margin_db,
+		      double freq_mhz, struct ecalc_link_budget *out)
 {
+	if (!isfinite(tx_dbm) || !isfinite(tx_gain_dbi) || !isfinite(rx_gain_dbi) ||
+	    !isfinite(cable_loss_db) || !isfinite(sensitivity_dbm) || !isfinite(fade_margin_db) ||
+	    !isfinite(freq_mhz) || freq_mhz <= 0) {
+		return ECALC_ERANGE;
+	}
 	out->max_path_loss_db = tx_dbm + tx_gain_dbi + rx_gain_dbi - cable_loss_db -
 				sensitivity_dbm - fade_margin_db;
 	out->free_space_km =
 		pow(10.0, (out->max_path_loss_db - 32.44 - 20.0 * log10(freq_mhz)) / 20.0);
+	return ECALC_OK;
 }
 
 /* ---- RS-485 ---- */
@@ -123,12 +138,12 @@ static double from_inv(double inv)
 
 int ecalc_rs485_bias(const struct ecalc_rs485_bias_params *p, struct ecalc_rs485_bias *out)
 {
-	if (p->supply_v <= 0 || p->supply_v > 15) {
+	if (!isfinite(p->supply_v) || p->supply_v <= 0 || p->supply_v > 15) {
 		return ECALC_ERANGE;
 	}
-	if (p->pull_up_ohm < 10 || p->pull_down_ohm < 10 || p->pull_up_ohm > 1e6 ||
-	    p->pull_down_ohm > 1e6 || p->term_ohm < 10 || p->term_ohm > 10000 ||
-	    p->term_count > 4 || p->unit_loads < 0 || p->unit_loads > 256) {
+	if (!in_range(p->pull_up_ohm, 10, 1e6) || !in_range(p->pull_down_ohm, 10, 1e6) ||
+	    !in_range(p->term_ohm, 10, 10000) || p->term_count > 4 ||
+	    !in_range(p->unit_loads, 0, 256)) {
 		return ECALC_ERANGE;
 	}
 
@@ -153,8 +168,9 @@ int ecalc_rs485_bias(const struct ecalc_rs485_bias_params *p, struct ecalc_rs485
 		out->idle_diff_v = vcc * out->idle_load_ohm / (bias_string + out->idle_load_ohm);
 		out->bias_mw = 1000.0 * vcc * vcc / (bias_string + out->idle_load_ohm);
 	} else {
+		/* Nothing across A-B: the bias string is an open circuit and draws no current. */
 		out->idle_diff_v = vcc;
-		out->bias_mw = 1000.0 * vcc * vcc / bias_string;
+		out->bias_mw = 0;
 	}
 	out->failsafe_ok = out->idle_diff_v >= 0.2;
 	out->driver_ok = out->driver_load_ohm >= 54;
@@ -164,12 +180,12 @@ int ecalc_rs485_bias(const struct ecalc_rs485_bias_params *p, struct ecalc_rs485
 int ecalc_rs485_cable(double length_m, double baud, double velocity_factor,
 		      struct ecalc_rs485_cable *out)
 {
-	if (length_m <= 0 || length_m > 10000 || baud < 300 || baud > 50e6 ||
-	    velocity_factor < 0.4 || velocity_factor > 1) {
+	if (!isfinite(length_m) || length_m <= 0 || length_m > 10000 || !in_range(baud, 300, 50e6) ||
+	    !in_range(velocity_factor, 0.4, 1)) {
 		return ECALC_ERANGE;
 	}
 	out->product = length_m * baud;
-	out->within_rule = out->product <= 1e8;
+	out->within_rule = out->product < 1e7;
 	out->one_way_ns = length_m / (299792458.0 * velocity_factor) * 1e9;
 	out->bit_ns = 1e9 / baud;
 	out->round_trip_fraction = 2 * out->one_way_ns / out->bit_ns;
@@ -184,9 +200,8 @@ int ecalc_coap_timing(const struct ecalc_coap_params *p, struct ecalc_coap_timin
 	double f = p->random_factor;
 	unsigned n = p->max_retransmit;
 
-	if (t < 100 || t > 600000 || f < 1 || f > 4 || n > ECALC_COAP_MAX_RETRANSMIT ||
-	    p->max_latency_ms < 0 || p->max_latency_ms > 600000 || p->poll_ms < 0 ||
-	    p->poll_ms > 3600000) {
+	if (!in_range(t, 100, 600000) || !in_range(f, 1, 4) || n > ECALC_COAP_MAX_RETRANSMIT ||
+	    !in_range(p->max_latency_ms, 0, 600000) || !in_range(p->poll_ms, 0, 3600000)) {
 		return ECALC_ERANGE;
 	}
 
@@ -212,6 +227,9 @@ int ecalc_coap_timing(const struct ecalc_coap_params *p, struct ecalc_coap_timin
 
 unsigned ecalc_ble_packet_us(enum ecalc_ble_phy phy, unsigned payload_bytes, bool encrypted)
 {
+	if (payload_bytes > 251) {
+		return 0;
+	}
 	unsigned pdu = 2 + payload_bytes + ((encrypted && payload_bytes > 0) ? 4 : 0);
 
 	switch (phy) {
@@ -219,11 +237,14 @@ unsigned ecalc_ble_packet_us(enum ecalc_ble_phy phy, unsigned payload_bytes, boo
 		return (1 + 4 + pdu + 3) * 8;
 	case ECALC_BLE_2M:
 		return (2 + 4 + pdu + 3) * 4;
-	default: {
+	case ECALC_BLE_CODED_S2:
+	case ECALC_BLE_CODED_S8: {
 		unsigned s = phy == ECALC_BLE_CODED_S2 ? 2 : 8;
 		/* preamble, access address, CI, TERM1, then FEC block 2 and TERM2 */
 		return 80 + 256 + 16 + 24 + (pdu + 3) * 8 * s + 3 * s;
 	}
+	default:
+		return 0;
 	}
 }
 
@@ -233,7 +254,7 @@ int ecalc_ble_throughput(const struct ecalc_ble_params *p, struct ecalc_ble_thro
 		return ECALC_EINVAL;
 	}
 	double steps = p->interval_ms / 1.25;
-	if (p->interval_ms < 7.5 || p->interval_ms > 4000 || fabs(steps - round(steps)) > 1e-9) {
+	if (!in_range(p->interval_ms, 7.5, 4000) || fabs(steps - round(steps)) > 1e-9) {
 		return ECALC_ERANGE;
 	}
 	if (p->ll_payload < 27 || p->ll_payload > 251 || p->mtu < 23 || p->mtu > 517 ||

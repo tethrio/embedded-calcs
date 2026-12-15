@@ -5,21 +5,22 @@ Modbus RTU frames and timing, LoRa time on air and link budget, RS-485 bias and 
 retransmission timing, and Bluetooth LE throughput.
 
 The same formulas run the free browser tools at [tethrio.com/tools](https://tethrio.com/tools/).
-The C tests check every result against vectors generated from those tools, so the website and this
-library agree.
+The C tests compare 800 generated input cases against the tools' JavaScript (Modbus RTU timing,
+LoRa airtime, link budget, RS-485 bias and cable, CoAP timing and BLE throughput), plus hand-checked
+reference values and edge cases, so the website and this library agree on those functions.
 
 ## What it covers
 
 | Area | Functions | Based on |
 |---|---|---|
 | Modbus RTU | `ecalc_crc16_modbus`, `ecalc_modbus_request` (functions 1 to 6), `ecalc_modbus_crc_ok`, `ecalc_rtu_timing` | Modbus over serial line guide: CRC-16/MODBUS, t1.5 and t3.5, fixed 750 us and 1,750 us above 19,200 baud |
-| LoRa | `ecalc_lora_airtime`, `ecalc_link_budget` | Semtech SX127x/SX126x time-on-air formula, with automatic low data rate optimisation; free-space path loss |
-| RS-485 | `ecalc_rs485_bias`, `ecalc_rs485_cable` | Idle bus voltage with one bias network, terminators (DC or capacitor-coupled) and unit loads; length times bit rate rule and propagation delay |
+| LoRa | `ecalc_lora_airtime`, `ecalc_link_budget` | The time-on-air formula from the Semtech SX127x datasheet, with automatic low data rate optimisation above 16 ms per symbol; SF6 only in implicit header mode. SX126x short-SF timing differs and is not modelled. Free-space path loss |
+| RS-485 | `ecalc_rs485_bias`, `ecalc_rs485_cable` | Idle bus voltage with one bias network, terminators (DC or capacitor-coupled) and unit loads (differential loading only); the conservative length times bit rate rule of thumb (< 10^7, TI SLLA272) and propagation delay |
 | CoAP | `ecalc_coap_timing` | RFC 7252 section 4.8.2: send windows, MAX_TRANSMIT_SPAN, MAX_TRANSMIT_WAIT, EXCHANGE_LIFETIME, NON_LIFETIME, and a check for sleepy end device poll periods |
 | Bluetooth LE | `ecalc_ble_packet_us`, `ecalc_ble_throughput` | Packet airtime on 1M, 2M and Coded PHYs, notifications per connection event with L2CAP fragmentation, optional encryption and a packets-per-event cap |
 
 The library has no dynamic allocation and no I/O. It uses `double` and `libm`, and compiles for a
-Cortex-M4F at about 3.3 KB of code with `-Os`.
+Cortex-M4F at about 4.2 KB of code with `-Os`.
 
 ## Build and test
 
@@ -56,8 +57,11 @@ $ ./build/ecalc ble 2M 15 251 247
 
 ## Limits
 
-These are planning figures. The BLE result is a ceiling for one direction with empty packets coming
-back, and real stacks lose time to controller scheduling. The LoRa sensitivity and RS-485 unit-load
+These are planning figures. The BLE result is a ceiling under a simple model: one direction, an
+empty packet back for every data packet, 150 us between packets including after the last response,
+and all fragments of a notification in one connection event. Real stacks lose time to controller
+scheduling. For CoAP, NON_LIFETIME assumes the default latency; with a custom latency shorter than
+the ACK timeout, keep message IDs for the longer of the two. The LoRa sensitivity and RS-485 unit-load
 models are typical values; check your radio and transceiver datasheets. The RS-485 model assumes one
 bias network and ignores receiver hysteresis and ground offset.
 

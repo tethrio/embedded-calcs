@@ -38,10 +38,10 @@ struct ecalc_rtu_timing {
 
 int ecalc_rtu_timing(uint32_t baud, unsigned bits_per_char, struct ecalc_rtu_timing *out);
 
-/* ---- LoRa ---- */
+/* ---- LoRa (Semtech SX127x datasheet time-on-air formula) ---- */
 
 struct ecalc_lora_params {
-	unsigned sf;           /* 6..12 */
+	unsigned sf;           /* 6..12; SF6 requires explicit_header = false */
 	double bw_khz;         /* 7.8 .. 500 */
 	unsigned payload_bytes; /* PHY payload; add 13 for LoRaWAN MAC overhead */
 	unsigned cr;           /* 1..4 for 4/5 .. 4/8 */
@@ -65,7 +65,8 @@ struct ecalc_link_budget {
 	double free_space_km;
 };
 
-void ecalc_link_budget(double tx_dbm, double tx_gain_dbi, double rx_gain_dbi,
+/* Returns ECALC_ERANGE unless every input is finite and freq_mhz > 0. */
+int ecalc_link_budget(double tx_dbm, double tx_gain_dbi, double rx_gain_dbi,
 		       double cable_loss_db, double sensitivity_dbm, double fade_margin_db,
 		       double freq_mhz, struct ecalc_link_budget *out);
 
@@ -85,7 +86,7 @@ struct ecalc_rs485_bias {
 	double idle_load_ohm;  /* INFINITY if nothing loads the idle bus */
 	double idle_diff_v;
 	double driver_load_ohm;
-	double bias_mw;
+	double bias_mw;        /* 0 when nothing loads the idle bus (open circuit) */
 	bool failsafe_ok;      /* idle differential >= 200 mV */
 	bool driver_ok;        /* driver load >= 54 Ohm */
 };
@@ -94,7 +95,7 @@ int ecalc_rs485_bias(const struct ecalc_rs485_bias_params *p, struct ecalc_rs485
 
 struct ecalc_rs485_cable {
 	double product;        /* length (m) x bit rate (bit/s) */
-	bool within_rule;      /* product <= 1e8 */
+	bool within_rule;      /* product < 1e7, the conservative rule of thumb in TI SLLA272 */
 	double one_way_ns;
 	double bit_ns;
 	double round_trip_fraction;
@@ -138,7 +139,8 @@ enum ecalc_ble_phy {
 	ECALC_BLE_CODED_S8,
 };
 
-/* On-air time in microseconds of one LE data packet with payload_bytes of link-layer payload. */
+/* On-air time in microseconds of one LE data packet with payload_bytes (0..251) of link-layer
+ * payload. Returns 0 for an unknown PHY or a payload above 251. */
 unsigned ecalc_ble_packet_us(enum ecalc_ble_phy phy, unsigned payload_bytes, bool encrypted);
 
 struct ecalc_ble_params {
