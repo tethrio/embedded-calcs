@@ -10,7 +10,9 @@
 extern "C" {
 #endif
 
-/* Functions that validate input return 0 on success, or a negative ECALC_E* code. */
+/* Functions that validate input return 0 on success, or a negative ECALC_E* code. Every pointer
+ * argument must be valid (out pointers non-NULL); the library does not check pointers. A result
+ * that would not be finite is reported as ECALC_ERANGE. */
 enum {
 	ECALC_OK = 0,
 	ECALC_EINVAL = -1,
@@ -19,6 +21,7 @@ enum {
 
 /* ---- Modbus RTU ---- */
 
+/* buf may be NULL only when len is 0. */
 uint16_t ecalc_crc16_modbus(const uint8_t *buf, size_t len);
 
 /* Builds a request for functions 1 to 6 into out[8] (6 bytes plus CRC, low byte first).
@@ -26,7 +29,8 @@ uint16_t ecalc_crc16_modbus(const uint8_t *buf, size_t len);
 int ecalc_modbus_request(uint8_t slave, uint8_t func, uint16_t address, uint16_t value,
 			 uint8_t out[8]);
 
-/* Returns true if the last two bytes are the correct CRC of the rest. */
+/* Returns true if the last two bytes are the correct CRC of the rest. frame must hold len
+ * bytes; frames shorter than 4 or longer than 256 bytes return false. */
 bool ecalc_modbus_crc_ok(const uint8_t *frame, size_t len);
 
 struct ecalc_rtu_timing {

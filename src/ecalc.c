@@ -117,10 +117,15 @@ int ecalc_link_budget(double tx_dbm, double tx_gain_dbi, double rx_gain_dbi,
 	    !isfinite(freq_mhz) || freq_mhz <= 0) {
 		return ECALC_ERANGE;
 	}
-	out->max_path_loss_db = tx_dbm + tx_gain_dbi + rx_gain_dbi - cable_loss_db -
-				sensitivity_dbm - fade_margin_db;
-	out->free_space_km =
-		pow(10.0, (out->max_path_loss_db - 32.44 - 20.0 * log10(freq_mhz)) / 20.0);
+	double mpl = tx_dbm + tx_gain_dbi + rx_gain_dbi - cable_loss_db - sensitivity_dbm -
+		     fade_margin_db;
+	double km = pow(10.0, (mpl - 32.44 - 20.0 * log10(freq_mhz)) / 20.0);
+
+	if (!isfinite(mpl) || !isfinite(km)) {
+		return ECALC_ERANGE;
+	}
+	out->max_path_loss_db = mpl;
+	out->free_space_km = km;
 	return ECALC_OK;
 }
 

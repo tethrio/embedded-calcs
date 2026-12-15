@@ -100,6 +100,9 @@ static void test_lora(void)
 	CHECK(ecalc_link_budget(14, 2, 2, 1, -137, 10, 0, &lb) == ECALC_ERANGE);
 	CHECK(ecalc_link_budget(14, 2, 2, 1, -137, 10, NAN, &lb) == ECALC_ERANGE);
 	CHECK(ecalc_link_budget(INFINITY, 2, 2, 1, -137, 10, 868, &lb) == ECALC_ERANGE);
+	/* finite inputs whose result overflows */
+	CHECK(ecalc_link_budget(1e308, 1e308, 0, 0, 0, 0, 868, &lb) == ECALC_ERANGE);
+	CHECK(ecalc_link_budget(10000, 0, 0, 0, -137, 0, 868, &lb) == ECALC_ERANGE);
 
 	/* SF6 needs implicit header mode on SX127x; bandwidth below 7.8 kHz and NaN are rejected. */
 	struct ecalc_lora_airtime a;
