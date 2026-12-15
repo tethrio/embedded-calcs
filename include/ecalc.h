@@ -11,8 +11,9 @@ extern "C" {
 #endif
 
 /* Functions that validate input return 0 on success, or a negative ECALC_E* code. Every pointer
- * argument must be valid (out pointers non-NULL); the library does not check pointers. A result
- * that would not be finite is reported as ECALC_ERANGE. */
+ * argument must be valid (out pointers non-NULL); the library does not check pointers. Inputs
+ * must be finite; ecalc_link_budget() also reports a non-finite result as ECALC_ERANGE. The one
+ * intentional infinity is ecalc_rs485_bias().idle_load_ohm for an open (unloaded) bus. */
 enum {
 	ECALC_OK = 0,
 	ECALC_EINVAL = -1,

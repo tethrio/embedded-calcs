@@ -20,7 +20,7 @@ reference values and edge cases, so the website and this library agree on those 
 | Bluetooth LE | `ecalc_ble_packet_us`, `ecalc_ble_throughput` | Packet airtime on 1M, 2M and Coded PHYs, notifications per connection event with L2CAP fragmentation, optional encryption and a packets-per-event cap |
 
 The library has no dynamic allocation and no I/O. It uses `double` and `libm`, and compiles for a
-Cortex-M4F at about 4.2 KB of code with `-Os`.
+Cortex-M4F at about 4.2 KiB of object text with `-Os`.
 
 ## Build and test
 
