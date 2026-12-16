@@ -69,3 +69,5 @@ bias network and ignores receiver hysteresis and ground offset.
 
 MIT. Maintained by [Tethrio Technologies](https://tethrio.com), an embedded firmware studio.
 Questions or corrections: open an issue, or write to connect@tethrio.com.
+
+Follow Tethrio on [LinkedIn](https://www.linkedin.com/company/145337401/).
